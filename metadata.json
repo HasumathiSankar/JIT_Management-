@@ -1,0 +1,6 @@
+{
+  "name": "JIT Management",
+  "description": "Integrated College Administration and Hostel Complaint Management System for Jansons Institute of Technology, Coimbatore.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
