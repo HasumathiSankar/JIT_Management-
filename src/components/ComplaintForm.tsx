@@ -18,27 +18,75 @@ import { PriorityText } from './StatusText';
 
 interface ComplaintFormProps {
   onSuccess?: (complaint: Complaint) => void;
+  initialDepartment?: Department;
+  initialSection?: ComplaintSection;
 }
 
-export function ComplaintForm({ onSuccess }: ComplaintFormProps) {
+export function ComplaintForm({
+  onSuccess,
+  initialDepartment,
+  initialSection,
+}: ComplaintFormProps) {
   const { user, hostels, submitComplaint } = useApp();
   const allowedDepartments = useMemo(() => getAllowedDepartmentsForUser(user), [user]);
 
-  const [department, setDepartment] = useState<Department>(allowedDepartments[0] ?? 'college_admin');
+  const resolvedInitialDept: Department =
+    initialDepartment && allowedDepartments.includes(initialDepartment)
+      ? initialDepartment
+      : (allowedDepartments[0] ?? 'college_admin');
+
+  const initialSections = SECTIONS_BY_DEPARTMENT[resolvedInitialDept];
+  const resolvedInitialSection: ComplaintSection =
+    initialSection && initialSections.includes(initialSection)
+      ? initialSection
+      : initialSections[0];
+
+  const [department, setDepartment] = useState<Department>(resolvedInitialDept);
   const availableSections = SECTIONS_BY_DEPARTMENT[department];
-  const [section, setSection] = useState<ComplaintSection>(availableSections[0]);
-  const [category, setCategory] = useState<string>(CATEGORIES_BY_SECTION[availableSections[0]][0]);
+  const [section, setSection] = useState<ComplaintSection>(resolvedInitialSection);
+  const [category, setCategory] = useState<string>(
+    CATEGORIES_BY_SECTION[resolvedInitialSection][0]
+  );
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [location, setLocation] = useState('');
-  const [block, setBlock] = useState(user?.hostelBlock ?? '');
-  const [floor, setFloor] = useState(user?.floor ?? FLOORS[0]);
+  const [location, setLocation] = useState(() =>
+    resolvedInitialSection === 'mess' &&
+    (resolvedInitialDept === 'boys_hostel' || resolvedInitialDept === 'girls_hostel')
+      ? MESS_LOCATIONS[resolvedInitialDept][0]
+      : ''
+  );
+  const [block, setBlock] = useState(() =>
+    resolvedInitialDept === 'college_admin' ? COLLEGE_BLOCKS[0] : ''
+  );
+  const [floor, setFloor] = useState(user?.floor || FLOORS[0]);
   const [roomNumber, setRoomNumber] = useState(user?.roomNumber ?? '');
   const [imageDataUrl, setImageDataUrl] = useState<string | undefined>();
   const [imageName, setImageName] = useState<string | undefined>();
   const [imageError, setImageError] = useState('');
   const [formError, setFormError] = useState('');
   const [submittedComplaint, setSubmittedComplaint] = useState<Complaint | null>(null);
+
+  const isHostelRoomSection =
+    section === 'hostel_block' &&
+    (department === 'boys_hostel' || department === 'girls_hostel');
+
+  const hostelRoomSuggestions = useMemo(() => {
+    if (department !== 'boys_hostel' && department !== 'girls_hostel') return [];
+    const targetType = department === 'boys_hostel' ? 'boys' : 'girls';
+    const hostel = hostels.find((h) => h.type === targetType);
+    if (!hostel) return [];
+    const seen = new Set<string>();
+    const rooms: string[] = [];
+    for (const blk of hostel.blocks) {
+      for (const rm of blk.rooms) {
+        if (!seen.has(rm.roomNumber)) {
+          seen.add(rm.roomNumber);
+          rooms.push(rm.roomNumber);
+        }
+      }
+    }
+    return rooms;
+  }, [department, hostels]);
 
   const handleDepartmentChange = (nextDept: Department) => {
     setDepartment(nextDept);
@@ -54,8 +102,8 @@ export function ComplaintForm({ onSuccess }: ComplaintFormProps) {
       setBlock('');
       setRoomNumber('');
     } else {
-      setBlock(user?.hostelBlock ?? '');
-      setFloor(user?.floor ?? FLOORS[0]);
+      setBlock('');
+      setFloor(user?.floor || FLOORS[0]);
       setRoomNumber(user?.roomNumber ?? '');
       setLocation('');
     }
@@ -66,6 +114,11 @@ export function ComplaintForm({ onSuccess }: ComplaintFormProps) {
     setCategory(CATEGORIES_BY_SECTION[nextSection][0]);
     if (nextSection === 'mess' && (department === 'boys_hostel' || department === 'girls_hostel')) {
       setLocation(MESS_LOCATIONS[department][0]);
+    } else if (nextSection === 'hostel_block') {
+      setBlock('');
+      setFloor(user?.floor || FLOORS[0]);
+      setRoomNumber(user?.roomNumber ?? '');
+      setLocation('');
     } else if (location.includes('Dining Hall') || location.includes('Mess')) {
       setLocation('');
     }
@@ -73,9 +126,8 @@ export function ComplaintForm({ onSuccess }: ComplaintFormProps) {
 
   const blockOptions = useMemo(() => {
     if (department === 'college_admin') return COLLEGE_BLOCKS;
-    const h = hostels.find((item) => item.type === (department === 'boys_hostel' ? 'boys' : 'girls'));
-    return h?.blocks.map((b) => b.name) ?? [];
-  }, [department, hostels]);
+    return [];
+  }, [department]);
 
   const priorityPreview = useMemo(() => {
     if (!title.trim() && !description.trim()) return null;
@@ -103,8 +155,15 @@ export function ComplaintForm({ onSuccess }: ComplaintFormProps) {
     const resolvedLocation =
       section === 'mess' && (department === 'boys_hostel' || department === 'girls_hostel')
         ? location.trim() || MESS_LOCATIONS[department][0]
-        : location.trim() ||
-          [block, floor, roomNumber ? `Room ${roomNumber}` : ''].filter(Boolean).join(', ');
+        : isHostelRoomSection
+          ? location.trim() ||
+            [floor, roomNumber.trim() ? `Room ${roomNumber.trim()}` : '']
+              .filter(Boolean)
+              .join(', ')
+          : location.trim() ||
+            [block, floor, roomNumber.trim() ? `Room ${roomNumber.trim()}` : '']
+              .filter(Boolean)
+              .join(', ');
 
     if (!title.trim()) {
       setFormError('Please enter a brief complaint title.');
@@ -116,6 +175,10 @@ export function ComplaintForm({ onSuccess }: ComplaintFormProps) {
     }
     if (description.trim().length < 10) {
       setFormError('Please provide a clear description of at least 10 characters.');
+      return;
+    }
+    if (isHostelRoomSection && (!floor.trim() || !roomNumber.trim())) {
+      setFormError('Please select your floor number and enter your room number.');
       return;
     }
     if (!resolvedLocation) {
@@ -130,9 +193,9 @@ export function ComplaintForm({ onSuccess }: ComplaintFormProps) {
       category,
       description,
       location: resolvedLocation,
-      block: section === 'mess' ? undefined : block,
+      block: isHostelRoomSection || section === 'mess' ? undefined : block,
       floor: section === 'mess' ? undefined : floor,
-      roomNumber: section === 'mess' ? undefined : roomNumber,
+      roomNumber: section === 'mess' ? undefined : roomNumber.trim(),
       imageDataUrl,
       imageName,
     });
@@ -330,6 +393,65 @@ export function ComplaintForm({ onSuccess }: ComplaintFormProps) {
             ))}
           </select>
         </div>
+      ) : isHostelRoomSection ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="cf-floor" className="block text-xs font-semibold text-[#102C54] mb-1.5">
+                Floor Number *
+              </label>
+              <select
+                id="cf-floor"
+                value={floor}
+                onChange={(e) => setFloor(e.target.value)}
+                required
+                className="w-full h-10 px-3 rounded-md border border-[#102C54]/20 bg-[#FFFDF5] text-sm text-[#0B1F3D]"
+              >
+                {FLOORS.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="cf-room" className="block text-xs font-semibold text-[#102C54] mb-1.5">
+                Room Number *
+              </label>
+              <input
+                id="cf-room"
+                type="text"
+                list="cf-hostel-rooms"
+                value={roomNumber}
+                onChange={(e) => setRoomNumber(e.target.value)}
+                placeholder={department === 'girls_hostel' ? 'e.g., G-101' : 'e.g., B-101'}
+                required
+                className="w-full h-10 px-3 rounded-md border border-[#102C54]/20 bg-[#FFFDF5] text-sm text-[#0B1F3D] font-mono placeholder:font-sans placeholder:text-[#0B1F3D]/40"
+              />
+              {hostelRoomSuggestions.length > 0 && (
+                <datalist id="cf-hostel-rooms">
+                  {hostelRoomSuggestions.map((rn) => (
+                    <option key={rn} value={rn} />
+                  ))}
+                </datalist>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="cf-location-text" className="block text-xs font-semibold text-[#102C54] mb-1.5">
+              Specific Location Note (Optional)
+            </label>
+            <input
+              id="cf-location-text"
+              type="text"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="e.g., Near washroom entrance or window side"
+              className="w-full h-10 px-3 rounded-md border border-[#102C54]/20 bg-[#FFFDF5] text-sm text-[#0B1F3D] placeholder:text-[#0B1F3D]/40"
+            />
+          </div>
+        </div>
       ) : (
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -377,7 +499,7 @@ export function ComplaintForm({ onSuccess }: ComplaintFormProps) {
                 type="text"
                 value={roomNumber}
                 onChange={(e) => setRoomNumber(e.target.value)}
-                placeholder="e.g., A-204 / B-108"
+                placeholder="e.g., A-204"
                 className="w-full h-10 px-3 rounded-md border border-[#102C54]/20 bg-[#FFFDF5] text-sm text-[#0B1F3D] placeholder:text-[#0B1F3D]/40"
               />
             </div>

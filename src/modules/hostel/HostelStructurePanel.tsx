@@ -382,6 +382,11 @@ export function HostelStructurePanel({ hostelType }: HostelStructurePanelProps) 
                                           ({stu.registerNumber})
                                         </span>
                                       )}
+                                      {stu?.departmentName && (
+                                        <span className="block text-[11px] text-[#0B1F3D]/55">
+                                          {stu.departmentName}
+                                        </span>
+                                      )}
                                     </span>
                                     <button
                                       type="button"

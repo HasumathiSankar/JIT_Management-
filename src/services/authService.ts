@@ -1,8 +1,17 @@
-import { HostelType, User, UserRole } from '../types';
+import { HostelType, PortalType, User, UserRole } from '../types';
+import { ACADEMIC_DEPARTMENTS } from '../constants/categories';
 
 // Ephemeral bearer token held strictly in memory (never written to localStorage/sessionStorage).
 // HttpOnly Secure SameSite=None Partitioned cookie handles persistence across page refreshes.
 let inMemoryToken: string | null = null;
+
+export interface DemoAccountOption {
+  username: string;
+  role: UserRole;
+  label: string;
+  portal: PortalType;
+  description: string;
+}
 
 interface ApiResult<T> {
   ok: true;
@@ -69,6 +78,22 @@ export async function fetchAuthStatus(): Promise<boolean> {
   return Boolean(res.data.hasConfiguredAccounts);
 }
 
+export async function fetchDepartments(): Promise<string[]> {
+  const res = await apiRequest<{ ok: true; departments: string[] }>('/api/departments');
+  if (!res.ok || !Array.isArray(res.data.departments) || res.data.departments.length === 0) {
+    return ACADEMIC_DEPARTMENTS;
+  }
+  return res.data.departments;
+}
+
+export async function fetchDemoAccounts(portal: PortalType): Promise<DemoAccountOption[]> {
+  const res = await apiRequest<{ ok: true; accounts: DemoAccountOption[] }>(
+    `/api/auth/demo-accounts?portal=${encodeURIComponent(portal)}`
+  );
+  if (!res.ok || !Array.isArray(res.data.accounts)) return [];
+  return res.data.accounts;
+}
+
 export async function fetchSessionUser(): Promise<User | null> {
   const res = await apiRequest<{ ok: true; user: User }>('/api/auth/me');
   if (!res.ok) {
@@ -86,11 +111,29 @@ export async function fetchAllUsers(): Promise<User[]> {
 
 export async function loginWithCredentials(
   username: string,
-  password: string
+  password: string,
+  portal?: PortalType
 ): Promise<{ ok: true; user: User } | { ok: false; error: string }> {
   const res = await apiRequest<{ ok: true; user: User; token?: string }>('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, portal }),
+  });
+
+  if (!res.ok) {
+    return { ok: false, error: res.error };
+  }
+
+  inMemoryToken = res.data.token ?? null;
+  return { ok: true, user: res.data.user };
+}
+
+export async function loginWithDemoAccount(
+  username: string,
+  portal: PortalType
+): Promise<{ ok: true; user: User } | { ok: false; error: string }> {
+  const res = await apiRequest<{ ok: true; user: User; token?: string }>('/api/auth/demo-login', {
+    method: 'POST',
+    body: JSON.stringify({ username, portal }),
   });
 
   if (!res.ok) {
@@ -104,6 +147,19 @@ export async function loginWithCredentials(
 export async function logoutSession(): Promise<void> {
   await apiRequest<{ ok: true }>('/api/auth/logout', { method: 'POST' });
   inMemoryToken = null;
+}
+
+export async function updateMyProfile(updates: {
+  departmentName: string;
+  floor?: string;
+  roomNumber?: string;
+}): Promise<{ ok: true; user: User } | { ok: false; error: string }> {
+  const res = await apiRequest<{ ok: true; user: User }>('/api/auth/profile', {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  });
+  if (!res.ok) return { ok: false, error: res.error };
+  return { ok: true, user: res.data.user };
 }
 
 export interface CreateUserInput {

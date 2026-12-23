@@ -5,7 +5,7 @@ import { getDefaultDashboardPath } from '../services/authorizationService';
 
 export function UnauthorizedPage() {
   const { user } = useApp();
-  const returnPath = user ? getDefaultDashboardPath(user.role) : '/login';
+  const returnPath = user ? getDefaultDashboardPath(user.role, user.hostelType) : '/';
 
   return (
     <div className="min-h-screen bg-[#FFFDF5] flex items-center justify-center p-6">

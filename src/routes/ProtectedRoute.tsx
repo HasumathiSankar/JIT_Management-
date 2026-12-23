@@ -7,10 +7,17 @@ import { UnauthorizedPage } from '../pages/UnauthorizedPage';
 
 interface ProtectedRouteProps {
   allowedRoles: UserRole[];
+  requiredHostelType?: 'boys' | 'girls';
+  loginPath?: string;
   children: ReactNode;
 }
 
-export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) {
+export function ProtectedRoute({
+  allowedRoles,
+  requiredHostelType,
+  loginPath = '/admin/login',
+  children,
+}: ProtectedRouteProps) {
   const { user, authReady } = useApp();
 
   if (!authReady) {
@@ -22,10 +29,18 @@ export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) 
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={loginPath} replace />;
   }
 
   if (!canAccessRoute(user, allowedRoles)) {
+    return <UnauthorizedPage />;
+  }
+
+  if (
+    requiredHostelType &&
+    user.role === 'student' &&
+    user.hostelType !== requiredHostelType
+  ) {
     return <UnauthorizedPage />;
   }
 

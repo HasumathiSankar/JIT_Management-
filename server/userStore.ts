@@ -6,9 +6,13 @@ import path from 'node:path';
 export type UserRole =
   | 'director'
   | 'college_admin'
+  | 'boys_admin'
   | 'boys_warden'
+  | 'girls_admin'
   | 'girls_warden'
   | 'student';
+
+export type PortalType = 'admin' | 'boys' | 'girls';
 
 export type HostelType = 'boys' | 'girls' | 'day_scholar';
 
@@ -71,15 +75,97 @@ export interface UpdateUserParams {
   newPassword?: string;
 }
 
+export interface DemoAccountInfo {
+  username: string;
+  role: UserRole;
+  label: string;
+  portal: PortalType;
+  description: string;
+}
+
+export const DEMO_ACCOUNTS_CATALOG: DemoAccountInfo[] = [
+  {
+    username: 'admin@jansons.edu',
+    role: 'college_admin',
+    label: 'College Admin',
+    portal: 'admin',
+    description: 'College-level administration & overall hostel oversight',
+  },
+  {
+    username: 'boysadmin@jansons.edu',
+    role: 'boys_admin',
+    label: 'Boys Hostel Admin',
+    portal: 'boys',
+    description: 'Manage boys hostel students, rooms, mess, and complaints',
+  },
+  {
+    username: 'boyswarden@jansons.edu',
+    role: 'boys_warden',
+    label: 'Boys Warden',
+    portal: 'boys',
+    description: 'Assigned boys hostel operations and complaint handling',
+  },
+  {
+    username: 'boysstudent@jansons.edu',
+    role: 'student',
+    label: 'Boys Student',
+    portal: 'boys',
+    description: 'Resident student profile, complaints, and tracking',
+  },
+  {
+    username: 'girlsadmin@jansons.edu',
+    role: 'girls_admin',
+    label: 'Girls Hostel Admin',
+    portal: 'girls',
+    description: 'Manage girls hostel students, rooms, mess, and complaints',
+  },
+  {
+    username: 'girlswarden@jansons.edu',
+    role: 'girls_warden',
+    label: 'Girls Warden',
+    portal: 'girls',
+    description: 'Assigned girls hostel operations and complaint handling',
+  },
+  {
+    username: 'girlsstudent@jansons.edu',
+    role: 'student',
+    label: 'Girls Student',
+    portal: 'girls',
+    description: 'Resident student profile, complaints, and tracking',
+  },
+];
+
+const DEMO_USERNAME_MAP = new Map(
+  DEMO_ACCOUNTS_CATALOG.map((item) => [item.username.toLowerCase(), item])
+);
+
+export const OFFICIAL_JIT_DEPARTMENTS = [
+  'Artificial Intelligence & Data Science',
+  'Computer Science & Business Systems',
+  'Computer Science & Engineering',
+  'Electronics & Communication Engineering',
+  'Electrical & Electronics Engineering',
+  'Mechanical Engineering',
+  'Civil Engineering',
+  'M.E. Computer Science & Engineering (AI & ML)',
+  'M.E. VLSI Design & Embedded Systems',
+  'M.E. Computer-Aided Design',
+  'Science & Humanities',
+];
+
 const VALID_ROLES = new Set<UserRole>([
   'director',
   'college_admin',
+  'boys_admin',
   'boys_warden',
+  'girls_admin',
   'girls_warden',
   'student',
 ]);
 
 const VALID_HOSTEL_TYPES = new Set<HostelType>(['boys', 'girls', 'day_scholar']);
+
+const USERNAME_PATTERN = /^[a-z0-9._@+-]{3,80}$/;
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const USERS_FILE = resolveDataPath('users.json');
@@ -132,6 +218,34 @@ export function markAccountsInitialized(): void {
   }
 }
 
+export function isUserAllowedInPortal(user: PublicUser | StoredUser, portal: PortalType): boolean {
+  if (!user.isActive) return false;
+  switch (portal) {
+    case 'admin':
+      return user.role === 'director' || user.role === 'college_admin';
+    case 'boys':
+      return (
+        user.role === 'boys_admin' ||
+        user.role === 'boys_warden' ||
+        (user.role === 'student' && user.hostelType === 'boys')
+      );
+    case 'girls':
+      return (
+        user.role === 'girls_admin' ||
+        user.role === 'girls_warden' ||
+        (user.role === 'student' && user.hostelType === 'girls')
+      );
+    default:
+      return false;
+  }
+}
+
+export function getPortalLabel(portal: PortalType): string {
+  if (portal === 'admin') return 'College Administration';
+  if (portal === 'boys') return 'Boys Hostel Management';
+  return 'Girls Hostel Management';
+}
+
 export async function hashPassword(plain: string): Promise<string> {
   return bcrypt.hash(plain, BCRYPT_COST);
 }
@@ -150,7 +264,11 @@ function verifyLegacyScrypt(plain: string, storedHash: string): boolean {
 
 export async function verifyPassword(plain: string, storedHash: string): Promise<boolean> {
   if (!plain || typeof storedHash !== 'string') return false;
-  if (storedHash.startsWith('$2a$') || storedHash.startsWith('$2b$') || storedHash.startsWith('$2y$')) {
+  if (
+    storedHash.startsWith('$2a$') ||
+    storedHash.startsWith('$2b$') ||
+    storedHash.startsWith('$2y$')
+  ) {
     return bcrypt.compare(plain, storedHash);
   }
   if (storedHash.startsWith('scrypt:')) {
@@ -214,6 +332,20 @@ export function listPublicUsers(): PublicUser[] {
   return loadStoredUsers().map(toPublicUser);
 }
 
+export function getAvailableDepartments(): string[] {
+  const set = new Set<string>(OFFICIAL_JIT_DEPARTMENTS);
+  for (const user of loadStoredUsers()) {
+    if (
+      user.role === 'student' &&
+      user.departmentName &&
+      user.departmentName.trim().length > 1
+    ) {
+      set.add(user.departmentName.trim());
+    }
+  }
+  return Array.from(set);
+}
+
 export function findStoredUserById(id: string): StoredUser | undefined {
   return loadStoredUsers().find((u) => u.id === id);
 }
@@ -222,6 +354,22 @@ export function findStoredUserByUsername(username: string): StoredUser | undefin
   const normalized = username.trim().toLowerCase();
   if (!normalized) return undefined;
   return loadStoredUsers().find((u) => u.username.trim().toLowerCase() === normalized);
+}
+
+export function isDemoModeEnabled(): boolean {
+  return process.env.DEMO_MODE !== 'false';
+}
+
+export function listDemoAccountsForPortal(portal?: PortalType): DemoAccountInfo[] {
+  if (!isDemoModeEnabled()) return [];
+  const existingUsernames = new Set(
+    loadStoredUsers()
+      .filter((u) => u.isActive)
+      .map((u) => u.username.trim().toLowerCase())
+  );
+  return DEMO_ACCOUNTS_CATALOG.filter(
+    (item) => (!portal || item.portal === portal) && existingUsernames.has(item.username.toLowerCase())
+  );
 }
 
 /**
@@ -260,7 +408,8 @@ export async function initializeAccountsFromEnvOnce(): Promise<void> {
 
 export async function authenticateUser(
   username: string,
-  password: string
+  password: string,
+  portal?: PortalType
 ): Promise<{ ok: true; user: PublicUser; token: string } | { ok: false; status: number; error: string }> {
   const users = loadStoredUsers();
   if (users.length === 0) {
@@ -284,10 +433,57 @@ export async function authenticateUser(
     return { ok: false, status: 401, error: 'Invalid username or password.' };
   }
 
+  if (portal && !isUserAllowedInPortal(user, portal)) {
+    return {
+      ok: false,
+      status: 403,
+      error: `This account is not authorized for the ${getPortalLabel(portal)} portal.`,
+    };
+  }
+
   // Seamlessly upgrade legacy scrypt hashes to bcrypt upon verified sign-in
   if (user.passwordHash.startsWith('scrypt:')) {
     users[idx] = { ...user, passwordHash: await hashPassword(password) };
     saveStoredUsers(users);
+  }
+
+  const token = createSession(user.id, user.role);
+  return { ok: true, user: toPublicUser(user), token };
+}
+
+export function authenticateDemoAccount(
+  username: string,
+  portal?: PortalType
+): { ok: true; user: PublicUser; token: string } | { ok: false; status: number; error: string } {
+  if (!isDemoModeEnabled()) {
+    return { ok: false, status: 403, error: 'Demo sign-in is disabled in this environment.' };
+  }
+
+  const normalized = username.trim().toLowerCase();
+  const demoMeta = DEMO_USERNAME_MAP.get(normalized);
+  if (!demoMeta) {
+    return { ok: false, status: 404, error: 'Selected account is not a configured demo account.' };
+  }
+
+  if (portal && demoMeta.portal !== portal) {
+    return {
+      ok: false,
+      status: 403,
+      error: `This demo account belongs to the ${getPortalLabel(demoMeta.portal)} portal.`,
+    };
+  }
+
+  const user = findStoredUserByUsername(normalized);
+  if (!user || !user.isActive) {
+    return { ok: false, status: 401, error: 'This demo account is currently unavailable.' };
+  }
+
+  if (portal && !isUserAllowedInPortal(user, portal)) {
+    return {
+      ok: false,
+      status: 403,
+      error: `This account is not authorized for the ${getPortalLabel(portal)} portal.`,
+    };
   }
 
   const token = createSession(user.id, user.role);
@@ -357,11 +553,11 @@ export async function createUser(
     typeof input.departmentName === 'string' ? input.departmentName.trim() : '';
 
   if (!name) return { ok: false, status: 400, error: 'Full name is required.' };
-  if (!username || !/^[a-z0-9._-]{3,50}$/.test(username)) {
+  if (!username || !USERNAME_PATTERN.test(username)) {
     return {
       ok: false,
       status: 400,
-      error: 'Username must be 3–50 characters using letters, numbers, dots, hyphens, or underscores.',
+      error: 'Username must be 3–80 characters (letters, numbers, dots, @, hyphens, or underscores).',
     };
   }
   if (!password || password.length < 8) {
@@ -441,11 +637,11 @@ export async function updateUser(
   const nextUsername =
     updates.username !== undefined ? updates.username.trim().toLowerCase() : existing.username;
 
-  if (!nextUsername || !/^[a-z0-9._-]{3,50}$/.test(nextUsername)) {
+  if (!nextUsername || !USERNAME_PATTERN.test(nextUsername)) {
     return {
       ok: false,
       status: 400,
-      error: 'Username must be 3–50 characters using letters, numbers, dots, hyphens, or underscores.',
+      error: 'Username must be 3–80 characters (letters, numbers, dots, @, hyphens, or underscores).',
     };
   }
 
@@ -538,6 +734,43 @@ export async function updateUser(
     deleteSessionsForUser(userId);
   }
 
+  return { ok: true, user: toPublicUser(updated) };
+}
+
+export function updateOwnStudentProfile(
+  userId: string,
+  input: { departmentName?: string; floor?: string; roomNumber?: string }
+): { ok: true; user: PublicUser } | { ok: false; status: number; error: string } {
+  const users = loadStoredUsers();
+  const idx = users.findIndex((u) => u.id === userId);
+  if (idx < 0) return { ok: false, status: 404, error: 'User account not found.' };
+
+  const existing = users[idx];
+  const departmentName =
+    typeof input.departmentName === 'string' ? input.departmentName.trim() : existing.departmentName;
+
+  if (!departmentName) {
+    return { ok: false, status: 400, error: 'Department selection is required.' };
+  }
+
+  const nextFloor =
+    existing.hostelType !== 'day_scholar' && input.floor !== undefined
+      ? input.floor.trim() || undefined
+      : existing.floor;
+  const nextRoom =
+    existing.hostelType !== 'day_scholar' && input.roomNumber !== undefined
+      ? input.roomNumber.trim() || undefined
+      : existing.roomNumber;
+
+  const updated: StoredUser = {
+    ...existing,
+    departmentName,
+    floor: nextFloor,
+    roomNumber: nextRoom,
+  };
+
+  users[idx] = updated;
+  saveStoredUsers(users);
   return { ok: true, user: toPublicUser(updated) };
 }
 

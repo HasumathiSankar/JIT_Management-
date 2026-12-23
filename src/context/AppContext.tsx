@@ -5,19 +5,25 @@ import {
   ComplaintPriority,
   ComplaintStatus,
   Hostel,
+  HostelModuleType,
+  PortalType,
   User,
 } from '../types';
+import { ACADEMIC_DEPARTMENTS } from '../constants/categories';
 import { ensureSeeded, resetDemoData } from '../services/seedData';
 import {
   CreateUserInput,
   createUserAccount,
   fetchAllUsers,
   fetchAuthStatus,
+  fetchDepartments,
   fetchSessionUser,
   loginWithCredentials,
+  loginWithDemoAccount,
   logoutSession,
   resetUserPassword,
   toggleUserActive,
+  updateMyProfile,
   updateUserAccount,
 } from '../services/authService';
 import {
@@ -43,6 +49,8 @@ import {
   updateRoomCapacity,
 } from '../services/hostelService';
 
+const SELECTED_MODULE_STORAGE_KEY = 'jit_selected_hostel_module';
+
 export interface ToastMessage {
   id: string;
   type: 'success' | 'error' | 'info';
@@ -53,6 +61,9 @@ interface AppContextValue {
   user: User | null;
   authReady: boolean;
   hasConfiguredAccounts: boolean;
+  departments: string[];
+  selectedModule: HostelModuleType | null;
+  setSelectedModule: (module: HostelModuleType | null) => void;
   users: User[];
   complaints: Complaint[];
   notifications: AppNotification[];
@@ -62,16 +73,34 @@ interface AppContextValue {
   dismissToast: (id: string) => void;
   pushToast: (type: ToastMessage['type'], message: string) => void;
   refreshAll: () => Promise<void>;
-  login: (username: string, password: string) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
+  login: (
+    username: string,
+    password: string,
+    portal?: PortalType
+  ) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
+  demoLogin: (
+    username: string,
+    portal: PortalType
+  ) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
   logout: () => Promise<void>;
-  submitComplaint: (input: CreateComplaintInput) => { ok: true; complaint: Complaint } | { ok: false; error: string };
+  updateProfile: (updates: {
+    departmentName: string;
+    floor?: string;
+    roomNumber?: string;
+  }) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
+  submitComplaint: (
+    input: CreateComplaintInput
+  ) => { ok: true; complaint: Complaint } | { ok: false; error: string };
   changeComplaintStatus: (
     complaintId: string,
     status: ComplaintStatus,
     note: string,
     rejectionReason?: string
   ) => { ok: true; complaint: Complaint } | { ok: false; error: string };
-  addRemark: (complaintId: string, text: string) => { ok: true; complaint: Complaint } | { ok: false; error: string };
+  addRemark: (
+    complaintId: string,
+    text: string
+  ) => { ok: true; complaint: Complaint } | { ok: false; error: string };
   changePriority: (
     complaintId: string,
     priority: ComplaintPriority,
@@ -79,33 +108,94 @@ interface AppContextValue {
   ) => { ok: true; complaint: Complaint } | { ok: false; error: string };
   markRead: (id: string) => void;
   markAllRead: () => void;
-  createUser: (input: CreateUserInput) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
+  createUser: (
+    input: CreateUserInput
+  ) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
   updateUser: (
     userId: string,
     updates: Partial<Omit<User, 'id' | 'createdAt'>> & { newPassword?: string }
   ) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
-  toggleUserStatus: (userId: string) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
-  resetPassword: (userId: string, newPassword: string) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
-  renameHostel: (type: 'boys' | 'girls', name: string) => { ok: true; hostel: Hostel } | { ok: false; error: string };
-  createBlock: (type: 'boys' | 'girls', name: string, floors: string[]) => { ok: true; hostel: Hostel } | { ok: false; error: string };
-  createRoom: (type: 'boys' | 'girls', blockId: string, roomNumber: string, floor: string, capacity: number) => { ok: true; hostel: Hostel } | { ok: false; error: string };
-  setRoomCapacity: (type: 'boys' | 'girls', blockId: string, roomId: string, capacity: number) => { ok: true; hostel: Hostel } | { ok: false; error: string };
-  assignRoom: (type: 'boys' | 'girls', blockId: string, roomId: string, studentId: string) => Promise<{ ok: true; hostel: Hostel } | { ok: false; error: string }>;
-  unassignRoom: (type: 'boys' | 'girls', blockId: string, roomId: string, studentId: string) => Promise<{ ok: true; hostel: Hostel } | { ok: false; error: string }>;
+  toggleUserStatus: (
+    userId: string
+  ) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
+  resetPassword: (
+    userId: string,
+    newPassword: string
+  ) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
+  renameHostel: (
+    type: 'boys' | 'girls',
+    name: string
+  ) => { ok: true; hostel: Hostel } | { ok: false; error: string };
+  createBlock: (
+    type: 'boys' | 'girls',
+    name: string,
+    floors: string[]
+  ) => { ok: true; hostel: Hostel } | { ok: false; error: string };
+  createRoom: (
+    type: 'boys' | 'girls',
+    blockId: string,
+    roomNumber: string,
+    floor: string,
+    capacity: number
+  ) => { ok: true; hostel: Hostel } | { ok: false; error: string };
+  setRoomCapacity: (
+    type: 'boys' | 'girls',
+    blockId: string,
+    roomId: string,
+    capacity: number
+  ) => { ok: true; hostel: Hostel } | { ok: false; error: string };
+  assignRoom: (
+    type: 'boys' | 'girls',
+    blockId: string,
+    roomId: string,
+    studentId: string
+  ) => Promise<{ ok: true; hostel: Hostel } | { ok: false; error: string }>;
+  unassignRoom: (
+    type: 'boys' | 'girls',
+    blockId: string,
+    roomId: string,
+    studentId: string
+  ) => Promise<{ ok: true; hostel: Hostel } | { ok: false; error: string }>;
   restoreSampleData: () => void;
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
+function readSavedModule(): HostelModuleType | null {
+  try {
+    const val = window.sessionStorage.getItem(SELECTED_MODULE_STORAGE_KEY);
+    return val === 'mess' || val === 'rooms' ? val : null;
+  } catch {
+    return null;
+  }
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [hasConfiguredAccounts, setHasConfiguredAccounts] = useState(true);
+  const [departments, setDepartments] = useState<string[]>(ACADEMIC_DEPARTMENTS);
+  const [selectedModule, setSelectedModuleState] = useState<HostelModuleType | null>(() =>
+    typeof window !== 'undefined' ? readSavedModule() : null
+  );
   const [users, setUsers] = useState<User[]>([]);
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [hostels, setHostels] = useState<Hostel[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const setSelectedModule = useCallback((mod: HostelModuleType | null) => {
+    setSelectedModuleState(mod);
+    try {
+      if (mod) {
+        window.sessionStorage.setItem(SELECTED_MODULE_STORAGE_KEY, mod);
+      } else {
+        window.sessionStorage.removeItem(SELECTED_MODULE_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors inside restricted frames
+    }
+  }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -137,8 +227,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshAll = useCallback(async () => {
     ensureSeeded();
-    const [configured, current] = await Promise.all([fetchAuthStatus(), fetchSessionUser()]);
+    const [configured, current, depts] = await Promise.all([
+      fetchAuthStatus(),
+      fetchSessionUser(),
+      fetchDepartments(),
+    ]);
     setHasConfiguredAccounts(configured);
+    setDepartments(depts);
     setUser(current);
     syncLocalOperationalData(current);
     await syncUsersFromServer(current);
@@ -149,9 +244,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       ensureSeeded();
       setHostels(getAllHostels());
-      const [configured, current] = await Promise.all([fetchAuthStatus(), fetchSessionUser()]);
+      const [configured, current, depts] = await Promise.all([
+        fetchAuthStatus(),
+        fetchSessionUser(),
+        fetchDepartments(),
+      ]);
       if (!active) return;
       setHasConfiguredAccounts(configured);
+      setDepartments(depts);
       setUser(current);
       syncLocalOperationalData(current);
       if (current) {
@@ -168,11 +268,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [syncLocalOperationalData]);
 
   useEffect(() => {
-    // Re-sync local operational records (complaints, notifications, hostels) if another tab updates them
     const onStorage = (e: StorageEvent) => {
       if (
         e.key &&
-        (e.key.includes('complaints') || e.key.includes('notifications') || e.key.includes('hostels'))
+        (e.key.includes('complaints') ||
+          e.key.includes('notifications') ||
+          e.key.includes('hostels'))
       ) {
         syncLocalOperationalData(user);
       }
@@ -181,32 +282,73 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('storage', onStorage);
   }, [syncLocalOperationalData, user]);
 
+  const finishLogin = useCallback(
+    async (loggedInUser: User) => {
+      setHasConfiguredAccounts(true);
+      setSelectedModule(null);
+      setUser(loggedInUser);
+      syncLocalOperationalData(loggedInUser);
+      const [, depts] = await Promise.all([
+        syncUsersFromServer(loggedInUser),
+        fetchDepartments(),
+      ]);
+      setDepartments(depts);
+      pushToast('success', `Signed in as ${loggedInUser.name}.`);
+    },
+    [setSelectedModule, syncLocalOperationalData, syncUsersFromServer, pushToast]
+  );
+
   const login = useCallback(
-    async (username: string, password: string) => {
-      const res = await loginWithCredentials(username, password);
+    async (username: string, password: string, portal?: PortalType) => {
+      const res = await loginWithCredentials(username, password, portal);
       if (res.ok) {
-        setHasConfiguredAccounts(true);
-        setUser(res.user);
-        syncLocalOperationalData(res.user);
-        await syncUsersFromServer(res.user);
-        pushToast('success', `Signed in as ${res.user.name}.`);
+        await finishLogin(res.user);
       } else {
         const configured = await fetchAuthStatus();
         setHasConfiguredAccounts(configured);
       }
       return res;
     },
-    [syncLocalOperationalData, syncUsersFromServer, pushToast]
+    [finishLogin]
+  );
+
+  const demoLogin = useCallback(
+    async (username: string, portal: PortalType) => {
+      const res = await loginWithDemoAccount(username, portal);
+      if (res.ok) {
+        await finishLogin(res.user);
+      }
+      return res;
+    },
+    [finishLogin]
   );
 
   const logout = useCallback(async () => {
     await logoutSession();
+    setSelectedModule(null);
     setUser(null);
     setUsers([]);
     setComplaints([]);
     setNotifications([]);
     pushToast('info', 'You have been signed out.');
-  }, [pushToast]);
+  }, [setSelectedModule, pushToast]);
+
+  const updateProfile = useCallback(
+    async (updates: { departmentName: string; floor?: string; roomNumber?: string }) => {
+      const res = await updateMyProfile(updates);
+      if (res.ok) {
+        setUser(res.user);
+        syncLocalOperationalData(res.user);
+        const depts = await fetchDepartments();
+        setDepartments(depts);
+        pushToast('success', 'Your profile details have been saved.');
+      } else {
+        pushToast('error', res.error);
+      }
+      return res;
+    },
+    [syncLocalOperationalData, pushToast]
+  );
 
   const submitComplaint = useCallback(
     (input: CreateComplaintInput) => {
@@ -457,6 +599,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       user,
       authReady,
       hasConfiguredAccounts,
+      departments,
+      selectedModule,
+      setSelectedModule,
       users,
       complaints,
       notifications,
@@ -467,7 +612,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       pushToast,
       refreshAll,
       login,
+      demoLogin,
       logout,
+      updateProfile,
       submitComplaint,
       changeComplaintStatus,
       addRemark,
@@ -490,6 +637,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       user,
       authReady,
       hasConfiguredAccounts,
+      departments,
+      selectedModule,
+      setSelectedModule,
       users,
       complaints,
       notifications,
@@ -500,7 +650,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       pushToast,
       refreshAll,
       login,
+      demoLogin,
       logout,
+      updateProfile,
       submitComplaint,
       changeComplaintStatus,
       addRemark,

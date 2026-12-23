@@ -1,10 +1,11 @@
 import { ReactNode, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LogOut, LucideIcon, Menu, X } from 'lucide-react';
+import { ArrowLeftRight, LogOut, LucideIcon, Menu, X } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { NotificationPanel } from '../components/NotificationPanel';
 import { useApp } from '../context/AppContext';
 import { ROLE_LABELS } from '../constants/categories';
+import { getPortalForUser } from '../services/authorizationService';
 
 export interface NavItem {
   id: string;
@@ -21,6 +22,8 @@ interface DashboardLayoutProps {
   onSelectNav: (id: string) => void;
   onSelectNotificationComplaint?: (complaintId: string) => void;
   headerAction?: ReactNode;
+  onSwitchModule?: () => void;
+  switchModuleLabel?: string;
   children: ReactNode;
 }
 
@@ -32,6 +35,8 @@ export function DashboardLayout({
   onSelectNav,
   onSelectNotificationComplaint,
   headerAction,
+  onSwitchModule,
+  switchModuleLabel = 'Switch Module',
   children,
 }: DashboardLayoutProps) {
   const { user, logout } = useApp();
@@ -39,8 +44,15 @@ export function DashboardLayout({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const handleLogout = async () => {
+    const portal = getPortalForUser(user);
     await logout();
-    navigate('/login');
+    if (portal === 'boys') {
+      navigate('/boys-hostel/login');
+    } else if (portal === 'girls') {
+      navigate('/girls-hostel/login');
+    } else {
+      navigate('/admin/login');
+    }
   };
 
   const handleNavClick = (id: string) => {
@@ -107,7 +119,20 @@ export function DashboardLayout({
         })}
       </nav>
 
-      <div className="p-3 border-t border-[#FFFDF5]/10">
+      <div className="p-3 border-t border-[#FFFDF5]/10 space-y-1">
+        {onSwitchModule && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              onSwitchModule();
+            }}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium text-[#E8CA82] hover:bg-[#102C54] hover:text-[#FFFDF5] transition-colors"
+          >
+            <ArrowLeftRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{switchModuleLabel}</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={handleLogout}

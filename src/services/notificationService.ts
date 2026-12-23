@@ -13,15 +13,20 @@ export function getNotificationsForUser(user: User | null): AppNotification[] {
       if (user.role === 'student') {
         return n.recipientUserId === user.id;
       }
-      // Wardens & College Admin see their targeted or department notifications
-      if (user.role === 'boys_warden') {
+      // Wardens, Hostel Admins & College Admin see their targeted or department notifications
+      if (user.role === 'boys_warden' || user.role === 'boys_admin') {
         return n.recipientUserId === user.id || n.department === 'boys_hostel';
       }
-      if (user.role === 'girls_warden') {
+      if (user.role === 'girls_warden' || user.role === 'girls_admin') {
         return n.recipientUserId === user.id || n.department === 'girls_hostel';
       }
       if (user.role === 'college_admin') {
-        return n.recipientUserId === user.id || n.department === 'college_admin';
+        return (
+          n.recipientUserId === user.id ||
+          n.department === 'college_admin' ||
+          n.department === 'boys_hostel' ||
+          n.department === 'girls_hostel'
+        );
       }
       // Director sees direct notifications or director-role notifications
       return n.recipientUserId === user.id || n.recipientRole === 'director';

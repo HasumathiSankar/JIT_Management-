@@ -1,16 +1,21 @@
 import { useMemo, useState } from 'react';
 import {
+  BedDouble,
   BookOpen,
+  Building2,
   FileBarChart2,
   FlaskConical,
   LayoutDashboard,
   Presentation,
+  Users,
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '../layouts/DashboardLayout';
 import { useApp } from '../context/AppContext';
 import { ComplaintStatGrid } from '../components/ComplaintStatGrid';
 import { ComplaintsWorkspace } from '../components/ComplaintsWorkspace';
 import { ComplaintDetailModal } from '../components/ComplaintDetailModal';
+import { HostelStructurePanel } from '../modules/hostel/HostelStructurePanel';
+import { UserManagementPanel } from '../modules/users/UserManagementPanel';
 import { ReportsPanel } from '../modules/reports/ReportsPanel';
 import { SafeImage } from '../components/SafeImage';
 import { JIT_ASSETS } from '../constants/assets';
@@ -18,18 +23,38 @@ import { Complaint } from '../types';
 
 export function CollegeAdminDashboard() {
   const { complaints } = useApp();
-  const [activeNav, setActiveNav] = useState<'overview' | 'classroom' | 'hall' | 'laboratory' | 'reports'>('overview');
+  const [activeNav, setActiveNav] = useState<
+    | 'overview'
+    | 'classroom'
+    | 'hall'
+    | 'laboratory'
+    | 'boys_hostel'
+    | 'girls_hostel'
+    | 'hostel_structure'
+    | 'users'
+    | 'reports'
+  >('overview');
+  const [structureTab, setStructureTab] = useState<'boys' | 'girls'>('boys');
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  // Strict isolation: College Administration sees academic facilities only
   const collegeComplaints = useMemo(
     () => complaints.filter((c) => c.department === 'college_admin'),
     [complaints]
   );
 
+  const boysComplaints = useMemo(
+    () => complaints.filter((c) => c.department === 'boys_hostel'),
+    [complaints]
+  );
+
+  const girlsComplaints = useMemo(
+    () => complaints.filter((c) => c.department === 'girls_hostel'),
+    [complaints]
+  );
+
   const selectedComplaint: Complaint | null = useMemo(
-    () => collegeComplaints.find((c) => c.id === selectedId) ?? null,
-    [collegeComplaints, selectedId]
+    () => complaints.find((c) => c.id === selectedId) ?? null,
+    [complaints, selectedId]
   );
 
   const counts = useMemo(
@@ -43,8 +68,10 @@ export function CollegeAdminDashboard() {
       classroom: collegeComplaints.filter((c) => c.section === 'classroom').length,
       hall: collegeComplaints.filter((c) => c.section === 'hall').length,
       laboratory: collegeComplaints.filter((c) => c.section === 'laboratory').length,
+      boys: boysComplaints.length,
+      girls: girlsComplaints.length,
     }),
-    [collegeComplaints]
+    [collegeComplaints, boysComplaints.length, girlsComplaints.length]
   );
 
   const navItems: NavItem[] = [
@@ -52,13 +79,17 @@ export function CollegeAdminDashboard() {
     { id: 'classroom', label: 'Classrooms', Icon: BookOpen, badge: counts.classroom },
     { id: 'hall', label: 'Halls', Icon: Presentation, badge: counts.hall },
     { id: 'laboratory', label: 'Laboratories', Icon: FlaskConical, badge: counts.laboratory },
+    { id: 'boys_hostel', label: "Boys' Hostel", Icon: Building2, badge: counts.boys },
+    { id: 'girls_hostel', label: "Girls' Hostel", Icon: Building2, badge: counts.girls },
+    { id: 'hostel_structure', label: 'Hostel Rooms', Icon: BedDouble },
+    { id: 'users', label: 'User Accounts', Icon: Users },
     { id: 'reports', label: 'Reports & Export', Icon: FileBarChart2 },
   ];
 
   return (
     <DashboardLayout
       sectionTitle="College Administration"
-      subtitle="Classrooms, Halls & Laboratories · Academic Estates"
+      subtitle="Academic Facilities, Boys' Hostel & Girls' Hostel Oversight"
       navItems={navItems}
       activeNav={activeNav}
       onSelectNav={(id) => setActiveNav(id as typeof activeNav)}
@@ -68,22 +99,22 @@ export function CollegeAdminDashboard() {
         <div className="space-y-8">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#0B1F3D]">
-              Academic Facilities Dashboard
+              Academic Facilities &amp; Campus Oversight
             </h2>
             <p className="mt-1 text-sm text-[#0B1F3D]/70">
-              Manage classroom, hall, and laboratory complaints across academic blocks. Hostel
-              records are isolated outside this workspace.
+              Manage classroom, hall, and laboratory complaints alongside overall supervision of
+              Boys&apos; and Girls&apos; Hostel administration.
             </p>
           </div>
 
           <ComplaintStatGrid
             items={[
-              { label: 'Total Complaints', value: counts.total, accent: 'navy' },
+              { label: 'Academic Total', value: counts.total, accent: 'navy' },
               { label: 'Pending', value: counts.pending, accent: 'gold' },
-              { label: 'Acknowledged', value: counts.acknowledged, accent: 'navy' },
               { label: 'In Progress', value: counts.inProgress, accent: 'slate' },
               { label: 'Resolved', value: counts.resolved, accent: 'green' },
-              { label: 'Critical', value: counts.critical, accent: 'burgundy' },
+              { label: "Boys' Hostel", value: counts.boys, accent: 'navy' },
+              { label: "Girls' Hostel", value: counts.girls, accent: 'burgundy' },
             ]}
           />
 
@@ -225,10 +256,60 @@ export function CollegeAdminDashboard() {
         />
       )}
 
+      {activeNav === 'boys_hostel' && (
+        <ComplaintsWorkspace
+          title="Boys' Hostel Oversight Queue"
+          description="College-wide oversight of all Boys' Hostel mess and residential room complaints."
+          complaints={boysComplaints}
+          onSelectComplaint={(c) => setSelectedId(c.id)}
+        />
+      )}
+
+      {activeNav === 'girls_hostel' && (
+        <ComplaintsWorkspace
+          title="Girls' Hostel Oversight Queue"
+          description="College-wide oversight of all Girls' Hostel mess and residential room complaints."
+          complaints={girlsComplaints}
+          onSelectComplaint={(c) => setSelectedId(c.id)}
+        />
+      )}
+
+      {activeNav === 'hostel_structure' && (
+        <div className="space-y-5">
+          <div className="flex items-center gap-2 border-b border-[#102C54]/12 pb-3">
+            <button
+              type="button"
+              onClick={() => setStructureTab('boys')}
+              className={`px-4 py-2 rounded-md text-xs font-semibold transition-colors ${
+                structureTab === 'boys'
+                  ? 'bg-[#102C54] text-[#FFFDF5]'
+                  : 'bg-[#F5F1E3] text-[#102C54] hover:bg-[#E8CA82]/45'
+              }`}
+            >
+              Boys&apos; Hostel
+            </button>
+            <button
+              type="button"
+              onClick={() => setStructureTab('girls')}
+              className={`px-4 py-2 rounded-md text-xs font-semibold transition-colors ${
+                structureTab === 'girls'
+                  ? 'bg-[#102C54] text-[#FFFDF5]'
+                  : 'bg-[#F5F1E3] text-[#102C54] hover:bg-[#E8CA82]/45'
+              }`}
+            >
+              Girls&apos; Hostel
+            </button>
+          </div>
+          <HostelStructurePanel hostelType={structureTab} />
+        </div>
+      )}
+
+      {activeNav === 'users' && <UserManagementPanel />}
+
       {activeNav === 'reports' && (
         <ReportsPanel
-          title="College Administration Report"
-          complaints={collegeComplaints}
+          title="College Administration & Hostel Report"
+          complaints={complaints}
         />
       )}
 

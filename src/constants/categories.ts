@@ -17,7 +17,9 @@ export const SECTION_LABELS: Record<ComplaintSection, string> = {
 export const ROLE_LABELS: Record<UserRole, string> = {
   director: 'Director',
   college_admin: 'College Administrator',
+  boys_admin: 'Boys Hostel Administrator',
   boys_warden: 'Boys Hostel Warden',
+  girls_admin: 'Girls Hostel Administrator',
   girls_warden: 'Girls Hostel Warden',
   student: 'Student',
 };
@@ -101,12 +103,17 @@ export const ALL_STATUSES: ComplaintStatus[] = [
 export const ALL_PRIORITIES: ComplaintPriority[] = ['Critical', 'High', 'Medium', 'Low'];
 
 export const ACADEMIC_DEPARTMENTS = [
+  'Artificial Intelligence & Data Science',
+  'Computer Science & Business Systems',
   'Computer Science & Engineering',
   'Electronics & Communication Engineering',
   'Electrical & Electronics Engineering',
   'Mechanical Engineering',
   'Civil Engineering',
-  'Artificial Intelligence & Data Science',
+  'M.E. Computer Science & Engineering (AI & ML)',
+  'M.E. VLSI Design & Embedded Systems',
+  'M.E. Computer-Aided Design',
+  'Science & Humanities',
 ];
 
 export const COLLEGE_BLOCKS = [

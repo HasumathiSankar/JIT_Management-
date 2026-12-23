@@ -1,14 +1,69 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import { KeyRound, Pencil, UserCheck, UserPlus, UserX, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { ACADEMIC_DEPARTMENTS, ROLE_LABELS } from '../../constants/categories';
+import { FLOORS, ROLE_LABELS } from '../../constants/categories';
 import { HostelType, User, UserRole } from '../../types';
 import { generateUsernameFromStudent } from '../../utils/format';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { canManageUsers } from '../../services/authorizationService';
 
 export function UserManagementPanel() {
-  const { user, users, hostels, createUser, updateUser, toggleUserStatus, resetPassword } = useApp();
+  const { user, users, departments, createUser, updateUser, toggleUserStatus, resetPassword } =
+    useApp();
+
+  const isBoysAdmin = user?.role === 'boys_admin';
+  const isGirlsAdmin = user?.role === 'girls_admin';
+  const isHostelScopedAdmin = isBoysAdmin || isGirlsAdmin;
+
+  const allowedCreationRoles = useMemo<UserRole[]>(() => {
+    if (user?.role === 'director' || user?.role === 'college_admin') {
+      return [
+        'student',
+        'college_admin',
+        'boys_admin',
+        'boys_warden',
+        'girls_admin',
+        'girls_warden',
+      ];
+    }
+    if (isBoysAdmin) return ['student', 'boys_warden'];
+    if (isGirlsAdmin) return ['student', 'girls_warden'];
+    return [];
+  }, [user?.role, isBoysAdmin, isGirlsAdmin]);
+
+  const filterRoles = useMemo<UserRole[]>(() => {
+    if (user?.role === 'director') {
+      return [
+        'student',
+        'college_admin',
+        'boys_admin',
+        'boys_warden',
+        'girls_admin',
+        'girls_warden',
+        'director',
+      ];
+    }
+    if (user?.role === 'college_admin') {
+      return [
+        'student',
+        'college_admin',
+        'boys_admin',
+        'boys_warden',
+        'girls_admin',
+        'girls_warden',
+        'director',
+      ];
+    }
+    if (isBoysAdmin) return ['student', 'boys_warden', 'boys_admin'];
+    if (isGirlsAdmin) return ['student', 'girls_warden', 'girls_admin'];
+    return [];
+  }, [user?.role, isBoysAdmin, isGirlsAdmin]);
+
+  const defaultHostelType: HostelType = isBoysAdmin
+    ? 'boys'
+    : isGirlsAdmin
+      ? 'girls'
+      : 'boys';
 
   const [roleFilter, setRoleFilter] = useState<UserRole | 'all'>('all');
   const [search, setSearch] = useState('');
@@ -23,27 +78,52 @@ export function UserManagementPanel() {
   const [name, setName] = useState('');
   const [registerNumber, setRegisterNumber] = useState('');
   const [role, setRole] = useState<UserRole>('student');
-  const [departmentName, setDepartmentName] = useState(ACADEMIC_DEPARTMENTS[0]);
+  const [departmentName, setDepartmentName] = useState(departments[0] ?? '');
   const [year, setYear] = useState('I Year');
   const [section, setSection] = useState('A');
-  const [hostelType, setHostelType] = useState<HostelType>('boys');
-  const [hostelBlock, setHostelBlock] = useState('');
+  const [hostelType, setHostelType] = useState<HostelType>(defaultHostelType);
   const [floor, setFloor] = useState('');
   const [roomNumber, setRoomNumber] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
+  const departmentChoices = useMemo(() => {
+    const list = [...departments];
+    if (departmentName && !list.includes(departmentName)) {
+      list.unshift(departmentName);
+    }
+    return list;
+  }, [departments, departmentName]);
+
+  const canEditTarget = (target: User): boolean => {
+    if (!user) return false;
+    if (user.role === 'director') return true;
+    if (user.role === 'college_admin') return target.role !== 'director';
+    if (isBoysAdmin) {
+      return (
+        target.role === 'boys_warden' ||
+        (target.role === 'student' && target.hostelType === 'boys')
+      );
+    }
+    if (isGirlsAdmin) {
+      return (
+        target.role === 'girls_warden' ||
+        (target.role === 'student' && target.hostelType === 'girls')
+      );
+    }
+    return false;
+  };
+
   const resetForm = () => {
     setEditingUser(null);
     setName('');
     setRegisterNumber('');
     setRole('student');
-    setDepartmentName(ACADEMIC_DEPARTMENTS[0]);
+    setDepartmentName(departments[0] ?? '');
     setYear('I Year');
     setSection('A');
-    setHostelType('boys');
-    setHostelBlock('');
+    setHostelType(defaultHostelType);
     setFloor('');
     setRoomNumber('');
     setUsername('');
@@ -64,8 +144,9 @@ export function UserManagementPanel() {
     setDepartmentName(u.departmentName);
     setYear(u.year ?? 'I Year');
     setSection(u.section ?? 'A');
-    setHostelType(u.hostelType ?? 'day_scholar');
-    setHostelBlock(u.hostelBlock ?? '');
+    setHostelType(
+      isBoysAdmin ? 'boys' : isGirlsAdmin ? 'girls' : (u.hostelType ?? 'day_scholar')
+    );
     setFloor(u.floor ?? '');
     setRoomNumber(u.roomNumber ?? '');
     setUsername(u.username);
@@ -84,6 +165,17 @@ export function UserManagementPanel() {
     e.preventDefault();
     setError('');
 
+    const resolvedHostelType = isBoysAdmin
+      ? 'boys'
+      : isGirlsAdmin
+        ? 'girls'
+        : hostelType;
+
+    if (role === 'student' && !departmentName.trim()) {
+      setError('Please select a department for the student.');
+      return;
+    }
+
     if (editingUser) {
       const res = await updateUser(editingUser.id, {
         name: name.trim(),
@@ -93,10 +185,13 @@ export function UserManagementPanel() {
         registerNumber: role === 'student' ? registerNumber : undefined,
         year: role === 'student' ? year : undefined,
         section: role === 'student' ? section : undefined,
-        hostelType: role === 'student' ? hostelType : undefined,
-        hostelBlock: role === 'student' && hostelType !== 'day_scholar' ? hostelBlock : undefined,
-        floor: role === 'student' && hostelType !== 'day_scholar' ? floor : undefined,
-        roomNumber: role === 'student' && hostelType !== 'day_scholar' ? roomNumber : undefined,
+        hostelType: role === 'student' ? resolvedHostelType : undefined,
+        floor:
+          role === 'student' && resolvedHostelType !== 'day_scholar' ? floor : undefined,
+        roomNumber:
+          role === 'student' && resolvedHostelType !== 'day_scholar'
+            ? roomNumber.trim()
+            : undefined,
         newPassword: password.trim() || undefined,
       });
       if (!res.ok) {
@@ -115,10 +210,13 @@ export function UserManagementPanel() {
         registerNumber: role === 'student' ? registerNumber : undefined,
         year: role === 'student' ? year : undefined,
         section: role === 'student' ? section : undefined,
-        hostelType: role === 'student' ? hostelType : undefined,
-        hostelBlock: role === 'student' && hostelType !== 'day_scholar' ? hostelBlock : undefined,
-        floor: role === 'student' && hostelType !== 'day_scholar' ? floor : undefined,
-        roomNumber: role === 'student' && hostelType !== 'day_scholar' ? roomNumber : undefined,
+        hostelType: role === 'student' ? resolvedHostelType : undefined,
+        floor:
+          role === 'student' && resolvedHostelType !== 'day_scholar' ? floor : undefined,
+        roomNumber:
+          role === 'student' && resolvedHostelType !== 'day_scholar'
+            ? roomNumber.trim()
+            : undefined,
       });
       if (!res.ok) {
         setError(res.error);
@@ -138,15 +236,10 @@ export function UserManagementPanel() {
       .includes(q);
   });
 
-  const blockOptions =
-    hostelType === 'day_scholar'
-      ? []
-      : hostels.find((h) => h.type === hostelType)?.blocks.map((b) => b.name) ?? [];
-
   if (!canManageUsers(user)) {
     return (
       <div className="p-6 rounded-lg bg-[#741B35]/8 border border-[#741B35]/25 text-sm text-[#561226]">
-        Only the Director is authorized to manage user accounts.
+        You do not have permission to manage user accounts.
       </div>
     );
   }
@@ -156,10 +249,18 @@ export function UserManagementPanel() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h2 className="font-display text-2xl font-semibold text-[#0B1F3D]">
-            Student &amp; User Account Management
+            {isBoysAdmin
+              ? "Boys' Hostel Accounts"
+              : isGirlsAdmin
+                ? "Girls' Hostel Accounts"
+                : 'Student & User Account Management'}
           </h2>
           <p className="mt-1 text-sm text-[#0B1F3D]/68">
-            Manage institutional accounts with server-side authentication. Public administrator and warden registration is disabled.
+            {isBoysAdmin
+              ? "Manage boys' hostel wardens and resident student accounts."
+              : isGirlsAdmin
+                ? "Manage girls' hostel wardens and resident student accounts."
+                : 'Manage institutional accounts with server-side authentication. Public administrator and warden registration is disabled.'}
           </p>
         </div>
         <button
@@ -187,11 +288,11 @@ export function UserManagementPanel() {
           className="h-9 px-3 rounded-md border border-[#102C54]/20 bg-[#FFFDF5] text-xs"
         >
           <option value="all">All roles</option>
-          <option value="student">Students</option>
-          <option value="college_admin">College Administrator</option>
-          <option value="boys_warden">Boys Hostel Warden</option>
-          <option value="girls_warden">Girls Hostel Warden</option>
-          <option value="director">Director</option>
+          {filterRoles.map((r) => (
+            <option key={r} value={r}>
+              {ROLE_LABELS[r]}
+            </option>
+          ))}
         </select>
       </div>
 
@@ -203,90 +304,98 @@ export function UserManagementPanel() {
               <th className="py-3 px-4">Name</th>
               <th className="py-3 px-4">Username</th>
               <th className="py-3 px-4">Role</th>
-              <th className="py-3 px-4">Department / Residence</th>
+              <th className="py-3 px-4">Department / Room</th>
               <th className="py-3 px-4">Status</th>
               <th className="py-3 px-4 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#102C54]/10 text-xs">
-            {filtered.map((u) => (
-              <tr key={u.id} className="hover:bg-[#F5F1E3]/40">
-                <td className="py-3.5 px-4">
-                  <p className="font-semibold text-[#0B1F3D]">{u.name}</p>
-                  {u.registerNumber && (
-                    <p className="font-mono text-[11px] text-[#0B1F3D]/55">{u.registerNumber}</p>
-                  )}
-                </td>
-                <td className="py-3.5 px-4 font-mono text-[#102C54] whitespace-nowrap">
-                  {u.username}
-                </td>
-                <td className="py-3.5 px-4 text-[#0B1F3D]/80 whitespace-nowrap">
-                  {ROLE_LABELS[u.role]}
-                </td>
-                <td className="py-3.5 px-4 text-[#0B1F3D]/75">
-                  <span>{u.departmentName}</span>
-                  {u.role === 'student' && (
-                    <span className="block text-[11px] text-[#0B1F3D]/55">
-                      {u.year} · Sec {u.section} ·{' '}
-                      {u.hostelType === 'boys'
-                        ? `Boys Hostel (${u.roomNumber ?? 'Unassigned'})`
-                        : u.hostelType === 'girls'
-                          ? `Girls Hostel (${u.roomNumber ?? 'Unassigned'})`
-                          : 'Day Scholar'}
-                    </span>
-                  )}
-                </td>
-                <td className="py-3.5 px-4 whitespace-nowrap">
-                  <span
-                    className={`font-medium ${u.isActive ? 'text-[#166534]' : 'text-[#741B35]'}`}
-                  >
-                    {u.isActive ? 'Active' : 'Inactive'}
-                  </span>
-                </td>
-                <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-3">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(u)}
-                    className="inline-flex items-center gap-1 text-[#102C54] hover:text-[#741B35] font-semibold"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetTarget(u);
-                      setResetPw('');
-                      setResetConfirm('');
-                      setResetError('');
-                    }}
-                    className="inline-flex items-center gap-1 text-[#1B3F72] hover:text-[#0B1F3D] font-semibold"
-                  >
-                    <KeyRound className="h-3.5 w-3.5" />
-                    Reset Password
-                  </button>
-                  {u.role !== 'director' && (
-                    <button
-                      type="button"
-                      onClick={() => setToggleTarget(u)}
-                      className="inline-flex items-center gap-1 text-[#741B35] hover:text-[#561226] font-semibold"
+            {filtered.map((u) => {
+              const editable = canEditTarget(u);
+              return (
+                <tr key={u.id} className="hover:bg-[#F5F1E3]/40">
+                  <td className="py-3.5 px-4">
+                    <p className="font-semibold text-[#0B1F3D]">{u.name}</p>
+                    {u.registerNumber && (
+                      <p className="font-mono text-[11px] text-[#0B1F3D]/55">{u.registerNumber}</p>
+                    )}
+                  </td>
+                  <td className="py-3.5 px-4 font-mono text-[#102C54] whitespace-nowrap">
+                    {u.username}
+                  </td>
+                  <td className="py-3.5 px-4 text-[#0B1F3D]/80 whitespace-nowrap">
+                    {ROLE_LABELS[u.role]}
+                  </td>
+                  <td className="py-3.5 px-4 text-[#0B1F3D]/75">
+                    <span>{u.departmentName}</span>
+                    {u.role === 'student' && (
+                      <span className="block text-[11px] text-[#0B1F3D]/55">
+                        {u.hostelType === 'boys'
+                          ? `Boys Hostel · ${[u.floor, u.roomNumber ? `Room ${u.roomNumber}` : 'Unassigned'].filter(Boolean).join(', ')}`
+                          : u.hostelType === 'girls'
+                            ? `Girls Hostel · ${[u.floor, u.roomNumber ? `Room ${u.roomNumber}` : 'Unassigned'].filter(Boolean).join(', ')}`
+                            : 'Day Scholar'}
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-3.5 px-4 whitespace-nowrap">
+                    <span
+                      className={`font-medium ${u.isActive ? 'text-[#166534]' : 'text-[#741B35]'}`}
                     >
-                      {u.isActive ? (
-                        <>
-                          <UserX className="h-3.5 w-3.5" />
-                          Deactivate
-                        </>
-                      ) : (
-                        <>
-                          <UserCheck className="h-3.5 w-3.5" />
-                          Activate
-                        </>
-                      )}
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
+                      {u.isActive ? 'Active' : 'Inactive'}
+                    </span>
+                  </td>
+                  <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-3">
+                    {editable ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEdit(u)}
+                          className="inline-flex items-center gap-1 text-[#102C54] hover:text-[#741B35] font-semibold"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTarget(u);
+                            setResetPw('');
+                            setResetConfirm('');
+                            setResetError('');
+                          }}
+                          className="inline-flex items-center gap-1 text-[#1B3F72] hover:text-[#0B1F3D] font-semibold"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          Reset Password
+                        </button>
+                        {u.role !== 'director' && u.id !== user?.id && (
+                          <button
+                            type="button"
+                            onClick={() => setToggleTarget(u)}
+                            className="inline-flex items-center gap-1 text-[#741B35] hover:text-[#561226] font-semibold"
+                          >
+                            {u.isActive ? (
+                              <>
+                                <UserX className="h-3.5 w-3.5" />
+                                Deactivate
+                              </>
+                            ) : (
+                              <>
+                                <UserCheck className="h-3.5 w-3.5" />
+                                Activate
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-[11px] text-[#0B1F3D]/40">Protected</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -348,10 +457,11 @@ export function UserManagementPanel() {
                   onChange={(e) => setRole(e.target.value as UserRole)}
                   className="w-full h-9 px-3 rounded-md border border-[#102C54]/20 bg-[#FFFDF5]"
                 >
-                  <option value="student">Student</option>
-                  <option value="college_admin">College Administrator</option>
-                  <option value="boys_warden">Boys Hostel Warden</option>
-                  <option value="girls_warden">Girls Hostel Warden</option>
+                  {allowedCreationRoles.map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r]}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -374,14 +484,16 @@ export function UserManagementPanel() {
                   </div>
                   <div>
                     <label className="block font-semibold text-[#102C54] mb-1">
-                      Academic Department
+                      Department *
                     </label>
                     <select
                       value={departmentName}
                       onChange={(e) => setDepartmentName(e.target.value)}
+                      required
                       className="w-full h-9 px-3 rounded-md border border-[#102C54]/20 bg-[#FFFDF5]"
                     >
-                      {ACADEMIC_DEPARTMENTS.map((d) => (
+                      <option value="">Select department</option>
+                      {departmentChoices.map((d) => (
                         <option key={d} value={d}>
                           {d}
                         </option>
@@ -413,50 +525,40 @@ export function UserManagementPanel() {
                       <option value="C">C</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="block font-semibold text-[#102C54] mb-1">
-                      Accommodation
-                    </label>
-                    <select
-                      value={hostelType}
-                      onChange={(e) => setHostelType(e.target.value as HostelType)}
-                      className="w-full h-9 px-3 rounded-md border border-[#102C54]/20 bg-[#FFFDF5]"
-                    >
-                      <option value="boys">Boys Hostel</option>
-                      <option value="girls">Girls Hostel</option>
-                      <option value="day_scholar">Day Scholar</option>
-                    </select>
-                  </div>
-                  {hostelType !== 'day_scholar' && (
-                    <div>
+                  {!isHostelScopedAdmin && (
+                    <div className="sm:col-span-2">
                       <label className="block font-semibold text-[#102C54] mb-1">
-                        Hostel Block
+                        Accommodation
                       </label>
                       <select
-                        value={hostelBlock}
-                        onChange={(e) => setHostelBlock(e.target.value)}
+                        value={hostelType}
+                        onChange={(e) => setHostelType(e.target.value as HostelType)}
                         className="w-full h-9 px-3 rounded-md border border-[#102C54]/20 bg-[#FFFDF5]"
                       >
-                        <option value="">Unassigned</option>
-                        {blockOptions.map((b) => (
-                          <option key={b} value={b}>
-                            {b}
-                          </option>
-                        ))}
+                        <option value="boys">Boys Hostel</option>
+                        <option value="girls">Girls Hostel</option>
+                        <option value="day_scholar">Day Scholar</option>
                       </select>
                     </div>
                   )}
-                  {hostelType !== 'day_scholar' && (
+                  {(isHostelScopedAdmin || hostelType !== 'day_scholar') && (
                     <>
                       <div>
-                        <label className="block font-semibold text-[#102C54] mb-1">Floor</label>
-                        <input
-                          type="text"
+                        <label className="block font-semibold text-[#102C54] mb-1">
+                          Floor Number
+                        </label>
+                        <select
                           value={floor}
                           onChange={(e) => setFloor(e.target.value)}
-                          placeholder="e.g., First Floor"
                           className="w-full h-9 px-3 rounded-md border border-[#102C54]/20 bg-[#FFFDF5]"
-                        />
+                        >
+                          <option value="">Select floor</option>
+                          {FLOORS.map((f) => (
+                            <option key={f} value={f}>
+                              {f}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                       <div>
                         <label className="block font-semibold text-[#102C54] mb-1">
@@ -466,8 +568,8 @@ export function UserManagementPanel() {
                           type="text"
                           value={roomNumber}
                           onChange={(e) => setRoomNumber(e.target.value)}
-                          placeholder="e.g., B-101"
-                          className="w-full h-9 px-3 rounded-md border border-[#102C54]/20 bg-[#FFFDF5]"
+                          placeholder={isGirlsAdmin || hostelType === 'girls' ? 'e.g., G-101' : 'e.g., B-101'}
+                          className="w-full h-9 px-3 rounded-md border border-[#102C54]/20 bg-[#FFFDF5] font-mono placeholder:font-sans"
                         />
                       </div>
                     </>
@@ -515,7 +617,7 @@ export function UserManagementPanel() {
             </div>
             <p className="text-[11px] text-[#0B1F3D]/55 leading-relaxed">
               Security notice: credentials are verified on the backend using salted bcrypt hashing
-              and never stored in browser storage or displayed on the sign-in screen.
+              and never stored in browser storage or displayed outside authorized portals.
             </p>
 
             <div className="pt-4 border-t border-[#102C54]/10 flex justify-end gap-3">

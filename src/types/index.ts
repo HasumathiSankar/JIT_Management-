@@ -1,9 +1,15 @@
 export type UserRole =
   | 'director'
   | 'college_admin'
+  | 'boys_admin'
   | 'boys_warden'
+  | 'girls_admin'
   | 'girls_warden'
   | 'student';
+
+export type PortalType = 'admin' | 'boys' | 'girls';
+
+export type HostelModuleType = 'mess' | 'rooms';
 
 export type Department = 'college_admin' | 'boys_hostel' | 'girls_hostel';
 
